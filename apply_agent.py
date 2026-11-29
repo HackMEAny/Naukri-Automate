@@ -399,11 +399,20 @@ def run_agent(cfg: ConfigManager, db: AppliedJobsDB) -> dict:
     _section("logging in to naukri")
     session = config.get("session", {})
     nauk_at = session.get("nauk_at", "")
+    client = None
 
     if nauk_at:
-        client = NaukriLoginClient.from_browser_cookies(nauk_at, session.get("nauk_rt",""))
-        print(f"  {Fore.GREEN}Resumed session from stored cookies{Style.RESET_ALL}")
-    else:
+        try:
+            candidate = NaukriLoginClient.from_browser_cookies(nauk_at, session.get("nauk_rt", ""))
+            if candidate.is_authenticated():
+                client = candidate
+                print(f"  {Fore.GREEN}Resumed session from stored cookies{Style.RESET_ALL}")
+            else:
+                print(f"  {Fore.YELLOW}Stored cookies expired; logging in with credentials...{Style.RESET_ALL}")
+        except Exception:
+            pass
+
+    if client is None:
         username = os.getenv("NAUKRI_USERNAME") or os.getenv("NUSERNAME", "")
         password = os.getenv("PASSWORD", "")
         if not username or not password:

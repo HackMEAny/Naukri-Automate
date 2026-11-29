@@ -91,10 +91,19 @@ def run_profile_update(cfg: ConfigManager | None = None) -> bool:
     resume_path = profile.get("resume_path", "").strip()
 
     try:
+        client = None
         if nauk_at:
-            client = NaukriLoginClient.from_browser_cookies(nauk_at, session.get("nauk_rt", ""))
-            logger.info("Profile updater: resumed session from stored cookies")
-        else:
+            try:
+                candidate = NaukriLoginClient.from_browser_cookies(nauk_at, session.get("nauk_rt", ""))
+                if candidate.is_authenticated():
+                    client = candidate
+                    logger.info("Profile updater: resumed session from stored cookies")
+                else:
+                    logger.warning("Profile updater: stored cookies expired; falling back to fresh login")
+            except Exception as e:
+                logger.warning("Profile updater: error resuming cookies (%s); falling back to login", e)
+
+        if client is None:
             username = os.getenv("NAUKRI_USERNAME") or os.getenv("NUSERNAME", "")
             password = os.getenv("PASSWORD", "")
 

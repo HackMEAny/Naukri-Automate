@@ -400,7 +400,12 @@ class NaukriLoginClient:
             return self.profile_id
 
         res = self._fetch_dashboard()
-        data = res.json()
+        if res.status_code != 200:
+            raise NaukriAuthError(f"fetch_profile_id failed with status {res.status_code}")
+        try:
+            data = res.json()
+        except Exception as exc:
+            raise NaukriAuthError(f"Invalid JSON from dashboard: {exc}") from exc
 
         pid = data.get("profileId") or data.get("dashBoard", {}).get("profileId")
         if not pid:
@@ -408,6 +413,14 @@ class NaukriLoginClient:
 
         self.profile_id = pid
         return pid
+
+    def is_authenticated(self) -> bool:
+        """Check if current session/bearer token is valid with Naukri."""
+        try:
+            self.fetch_profile_id()
+            return bool(self.profile_id)
+        except Exception:
+            return False
 
     # ------------------------------------------------------------------
     # File validation / resume upload

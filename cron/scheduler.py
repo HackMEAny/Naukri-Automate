@@ -45,6 +45,7 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logger = logging.getLogger(__name__)
+logging.getLogger("apscheduler.executors.default").setLevel(logging.WARNING)
 
 try:
     from apscheduler.schedulers.blocking import BlockingScheduler
