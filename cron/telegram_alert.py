@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 import logging
+import time
+import threading
 from datetime import datetime
 
 import requests
@@ -124,3 +126,96 @@ def alert_scheduler_started(job_names: list[str]) -> bool:
 
 def alert_scheduler_stopped() -> bool:
     return send("⏹ *Scheduler stopped*")
+
+
+# ---------------------------------------------------------------------------
+# Inbound Telegram command listener
+# ---------------------------------------------------------------------------
+
+def _listen_for_commands(sched=None) -> None:
+    """Long-polling loop for incoming Telegram bot commands from the authorized user."""
+    if not _is_ready():
+        return
+    token = _bot_token()
+    auth_chat = str(_chat_id()).strip()
+    offset = 0
+    logger.info("Telegram command listener started (chat_id: %s)", auth_chat)
+
+    while True:
+        try:
+            res = requests.get(
+                f"https://api.telegram.org/bot{token}/getUpdates",
+                params={"offset": offset, "timeout": 20},
+                timeout=30,
+            )
+            if not res.ok:
+                time.sleep(5)
+                continue
+
+            updates = res.json().get("result", [])
+            for upd in updates:
+                offset = max(offset, upd.get("update_id", 0) + 1)
+                msg = upd.get("message") or {}
+                chat_id = str(msg.get("chat", {}).get("id", "")).strip()
+                text = (msg.get("text") or "").strip().lower()
+
+                # Guard: strictly accept commands only from the authorized user
+                if chat_id != auth_chat or not text.startswith("/"):
+                    continue
+
+                cmd = text.split()[0].split("@")[0]
+
+                if cmd == "/apply":
+                    send("🚀 *Starting apply agent in background...*")
+                    from apply_agent import run_agent
+                    from src.utils.config_manager import ConfigManager
+                    from src.utils.dbhandler import AppliedJobsDB
+                    threading.Thread(
+                        target=lambda: run_agent(ConfigManager(), AppliedJobsDB()),
+                        daemon=True,
+                    ).start()
+
+                elif cmd in ("/bump", "/profile"):
+                    send("🔄 *Starting profile & CV update in background...*")
+                    from cron.profile_updater import run_profile_update
+                    threading.Thread(target=run_profile_update, daemon=True).start()
+
+                elif cmd == "/status":
+                    from src.utils.dbhandler import AppliedJobsDB
+                    db = AppliedJobsDB()
+                    total = db.total()
+                    recent = db.recent(3)
+                    recent_str = (
+                        "\n".join(f"• *{r[0]}* at _{r[1]}_ (`{r[2]}/100`)" for r in recent)
+                        if recent else "None"
+                    )
+                    send(f"📊 *NopeRi Status*\nTotal Applied: `{total}`\n\n*Recent:*\n{recent_str}")
+
+                elif cmd == "/reload":
+                    from src.utils.config_manager import ConfigManager
+                    cfg = ConfigManager()
+                    labels = []
+                    if sched is not None:
+                        from cron.scheduler import sync_scheduler_jobs
+                        labels = sync_scheduler_jobs(sched, cfg.config)
+                    send(f"⚡ *Config reloaded!*\nSchedules: {', '.join(labels) or 'Unchanged'}")
+
+                elif cmd in ("/help", "/start"):
+                    send(
+                        "🤖 *NopeRi Telegram Bot Commands:*\n\n"
+                        "• `/apply` — Run job search & auto-apply now\n"
+                        "• `/bump` — Update resume headline & upload fresh CV\n"
+                        "• `/status` — View total applications & recent jobs\n"
+                        "• `/reload` — Reload config.json & schedules on the fly\n"
+                        "• `/help` — Show this command menu"
+                    )
+        except Exception as exc:
+            logger.debug("Telegram command polling error: %s", exc)
+            time.sleep(5)
+
+
+def start_telegram_command_listener(sched=None) -> None:
+    """Start the inbound command poller in a background daemon thread."""
+    if _is_ready():
+        t = threading.Thread(target=_listen_for_commands, kwargs={"sched": sched}, daemon=True)
+        t.start()

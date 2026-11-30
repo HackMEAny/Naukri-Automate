@@ -272,6 +272,11 @@ def main() -> None:
     tg_on = config.get("telegram", {}).get("enabled", False)
     if tg_on:
         alert_scheduler_started(job_names)
+        try:
+            from cron.telegram_alert import start_telegram_command_listener
+            start_telegram_command_listener(sched=sched)
+        except Exception as e:
+            logger.warning("Could not start Telegram command listener: %s", e)
 
     # Start web dashboard & setup wizard on 0.0.0.0:8765
     try:
