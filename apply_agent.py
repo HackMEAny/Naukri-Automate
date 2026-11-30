@@ -360,7 +360,13 @@ def _fetch_jobs(jc: NaukriJobClient, config: dict) -> list:
     for q in queries:
         for page in range(1, pages + 1):
             try:
-                jobs     = jc.search_jobs(q["keyword"], q.get("location",""), exp, job_age, page)
+                jobs = jc.search_jobs(
+                    keyword=q["keyword"],
+                    location=q.get("location", ""),
+                    page=page,
+                    job_age=job_age,
+                    experience=exp,
+                )
                 new_jobs = [j for j in jobs if j.job_id not in seen and not seen.add(j.job_id)]
                 all_jobs.extend(new_jobs)
                 _print_fetch_row(q["keyword"], q.get("location",""), exp, page, len(jobs), len(new_jobs))
