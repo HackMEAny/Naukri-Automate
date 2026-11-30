@@ -117,8 +117,8 @@ class NaukriLoginClient:
             nauk_rt:  Value of the nauk_rt cookie (refresh token, optional).
         """
         client = cls.__new__(cls)
-        client.username = ""
-        client.password = ""
+        client.username = os.getenv("NAUKRI_USERNAME") or os.getenv("NUSERNAME", "")
+        client.password = os.getenv("PASSWORD", "")
         client.session = build_session()
         client.profile_id = None
         client.cache = {}
@@ -414,8 +414,26 @@ class NaukriLoginClient:
         self.profile_id = pid
         return pid
 
+    def is_token_expired(self, buffer_seconds: int = 120) -> bool:
+        """Check if JWT bearer token is expired or within buffer_seconds of expiring."""
+        if not self.naukri_session or not self.naukri_session.bearer_token:
+            return True
+        try:
+            import base64, json, time
+            parts = self.naukri_session.bearer_token.split(".")
+            if len(parts) >= 2:
+                padded = parts[1] + "=" * ((4 - len(parts[1]) % 4) % 4)
+                payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+                exp = payload.get("exp", 0)
+                return time.time() >= (exp - buffer_seconds)
+        except Exception:
+            pass
+        return False
+
     def is_authenticated(self) -> bool:
         """Check if current session/bearer token is valid with Naukri."""
+        if self.is_token_expired():
+            return False
         try:
             self.fetch_profile_id()
             return bool(self.profile_id)

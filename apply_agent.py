@@ -25,6 +25,7 @@ from dotenv import load_dotenv
 from src.client.job_classifier import JobFilterPipeline2
 from src.client.naukri_client import NaukriLoginClient
 from src.client.job_client import NaukriJobClient
+from src.exceptions.exceptions import NaukriAuthError
 from src.utils.config_manager import ConfigManager, CONFIG_PATH
 from src.utils.dbhandler import AppliedJobsDB
 
@@ -483,6 +484,25 @@ def run_agent(cfg: ConfigManager, db: AppliedJobsDB) -> dict:
 
     _section(f"applying to {len(allowed)} filtered jobs")
 
+    # Proactive token freshness check before beginning application batch
+    if client.is_token_expired(buffer_seconds=300):
+        print(f"  {Fore.YELLOW}Session token near expiry. Refreshing login...{Style.RESET_ALL}")
+        try:
+            client.login()
+            if client.session and client.session.cookies:
+                c_at = client.session.cookies.get("nauk_at")
+                c_rt = client.session.cookies.get("nauk_rt")
+                if c_at:
+                    config.setdefault("session", {})["nauk_at"] = str(c_at)
+                    if c_rt:
+                        config["session"]["nauk_rt"] = str(c_rt)
+                    try:
+                        cfg.save(config)
+                    except Exception:
+                        pass
+        except Exception as e:
+            print(f"  {Fore.RED}Token refresh failed: {e}{Style.RESET_ALL}")
+
     for idx, job in enumerate(allowed, 1):
         meta   = score_map.get(job.job_id, {})
         score  = meta.get("ai_score")
@@ -504,8 +524,27 @@ def run_agent(cfg: ConfigManager, db: AppliedJobsDB) -> dict:
                 skip_ext += 1
                 continue
 
-            result     = jc.apply_job(job, mandatory_skills=mandatory,
-                                       optional_skills=optional, source="search")
+            try:
+                result = jc.apply_job(job, mandatory_skills=mandatory,
+                                      optional_skills=optional, source="search")
+            except NaukriAuthError:
+                # Token expired mid-run; re-authenticate and retry application once
+                print(f"  {Fore.YELLOW}           Session expired mid-run. Re-logging in...{Style.RESET_ALL}")
+                client.login()
+                if client.session and client.session.cookies:
+                    c_at = client.session.cookies.get("nauk_at")
+                    c_rt = client.session.cookies.get("nauk_rt")
+                    if c_at:
+                        config.setdefault("session", {})["nauk_at"] = str(c_at)
+                        if c_rt:
+                            config["session"]["nauk_rt"] = str(c_rt)
+                        try:
+                            cfg.save(config)
+                        except Exception:
+                            pass
+                result = jc.apply_job(job, mandatory_skills=mandatory,
+                                      optional_skills=optional, source="search")
+
             job_result = (result.get("jobs") or [{}])[0]
 
             if job_result.get("questionnaire"):

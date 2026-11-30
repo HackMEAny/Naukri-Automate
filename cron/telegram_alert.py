@@ -184,9 +184,12 @@ def _listen_for_commands(sched=None) -> None:
                     from src.utils.dbhandler import AppliedJobsDB
                     db = AppliedJobsDB()
                     total = db.total()
-                    recent = db.recent(3)
+                    recent = db.list_applied(3)
                     recent_str = (
-                        "\n".join(f"• *{r[0]}* at _{r[1]}_ (`{r[2]}/100`)" for r in recent)
+                        "\n".join(
+                            f"• *{r['title']}* at _{r['company']}_ (`{r['ai_score']}/100`)"
+                            for r in recent
+                        )
                         if recent else "None"
                     )
                     send(f"📊 *NopeRi Status*\nTotal Applied: `{total}`\n\n*Recent:*\n{recent_str}")
